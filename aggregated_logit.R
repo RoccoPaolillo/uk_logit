@@ -142,90 +142,6 @@ mod_B_quad <- fepois(
 )
 
 
-# comparison of models
-
-dfcomp1 <- mod_B_quadexcl
-dfcomp2 <- mod_B_quintile
-namedfcomp1 <- "mod_B_quadexcl"
-namedfcomp2 <- "mod_B_quintile"
-
-model_comparison <- tibble(
- Model = c(namedfcomp1,namedfcomp2),
-  LogLik = c(
-    as.numeric(logLik(dfcomp1)),
-    as.numeric(logLik(dfcomp2))
-  ),
-  AIC = c(AIC(dfcomp1), AIC(dfcomp2)),
-  BIC = c(BIC(dfcomp1), BIC(dfcomp2))
-)
-
-model_comparison
-write_xlsx(model_comparison, paste0("model_comparison/model_comparison","_",namedfcomp1,"_",namedfcomp2,".xlsx"))
-
-# check that models use the same sample
-
-nobs(mod_B_quadexcl)
-nobs(mod_B_quintile)
-identical(obs(mod_B_quadexcl), obs(mod_B_quintile))
-
-
-formula(mod_B_excl)
-formula(mod_B_quintile)
-
-sum(is.na(df_choice$q_homoe))
-sum(is.na(df_choice$q_homos))
-
-
-# predicted probabilities by the model pred_
-# observed probabilities from count number over the total count by groupyear
-# predict() gives the number of residential counts, then normalized by population
-# to get probabilities
-
-df_compare <- df_choice %>%
-  mutate(
-    pred_1 = as.numeric(
-      predict(dfcomp1, type = "response")
-    ),
-    pred_2 = as.numeric(
-      predict(dfcomp2, type = "response")
-    )
-  ) %>%
-  group_by(group, year) %>%
-  mutate(
-    observed_prob = n / sum(n),
-    
-    prob_1 = pred_1 / sum(pred_1),
-    prob_2 = pred_2 / sum(pred_2)
-  ) %>%
-  ungroup()
-
-model_fit <- df_compare %>%
-  group_by(group, year) %>%
-  summarise(
-    TVD_1 = 0.5 * sum(abs(observed_prob - prob_1)),
-    TVD_2 = 0.5 * sum(abs(observed_prob - prob_2)),
-    
-    RMSE_1 = sqrt(mean((observed_prob - prob_1)^2)),
-    RMSE_2 = sqrt(mean((observed_prob - prob_2)^2)),
-    
-    MAE_1 = mean(abs(observed_prob - prob_1)),
-    MAE_2 = mean(abs(observed_prob - prob_2)),
-    
-    .groups = "drop"
-  )
-
-model_fit %>%
-  summarise(
-    mean_TVD_1 = mean(TVD_1),
-    mean_TVD_2 = mean(TVD_2),
-    
-    mean_RMSE_1 = mean(RMSE_1),
-    mean_RMSE_2 = mean(RMSE_2),
-    
-    better_2_TVD = sum(TVD_2 < TVD_1),
-    better_1_TVD = sum(TVD_1 < TVD_2)
-  )  %>%
-  write_xlsx(paste0("model_comparison/model_fit","_",namedfcomp1,"_",namedfcomp2,".xlsx"))
 
 #
 
@@ -1246,15 +1162,626 @@ mod_B_quadexcl <- fepois(
   fixef.rm = "none"
 )
 
+# comparison of models
+
+dfcomp1 <- mod_B_quadexcl
+dfcomp2 <- mod_B_quintile
+namedfcomp1 <- "mod_B_quadexcl"
+namedfcomp2 <- "mod_B_quintile"
+
+model_comparison <- tibble(
+  Model = c(namedfcomp1,namedfcomp2),
+  LogLik = c(
+    as.numeric(logLik(dfcomp1)),
+    as.numeric(logLik(dfcomp2))
+  ),
+  AIC = c(AIC(dfcomp1), AIC(dfcomp2)),
+  BIC = c(BIC(dfcomp1), BIC(dfcomp2))
+)
+
+model_comparison
+write_xlsx(model_comparison, paste0("model_comparison/model_comparison","_",namedfcomp1,"_",namedfcomp2,".xlsx"))
+
+# check that models use the same sample
+
+nobs(mod_B_quadexcl)
+nobs(mod_B_quintile)
+identical(obs(mod_B_quadexcl), obs(mod_B_quintile))
+
+
+formula(mod_B_excl)
+formula(mod_B_quintile)
+
+sum(is.na(df_choice$q_homoe))
+sum(is.na(df_choice$q_homos))
+
+
+# predicted probabilities by the model pred_
+# observed probabilities from count number over the total count by groupyear
+# predict() gives the number of residential counts, then normalized by population
+# to get probabilities
+
+df_compare <- df_choice %>%
+  mutate(
+    pred_1 = as.numeric(
+      predict(dfcomp1, type = "response")
+    ),
+    pred_2 = as.numeric(
+      predict(dfcomp2, type = "response")
+    )
+  ) %>%
+  group_by(group, year) %>%
+  mutate(
+    observed_prob = n / sum(n),
+    
+    prob_1 = pred_1 / sum(pred_1),
+    prob_2 = pred_2 / sum(pred_2)
+  ) %>%
+  ungroup()
+
+model_fit <- df_compare %>%
+  group_by(group, year) %>%
+  summarise(
+    TVD_1 = 0.5 * sum(abs(observed_prob - prob_1)),
+    TVD_2 = 0.5 * sum(abs(observed_prob - prob_2)),
+    
+    RMSE_1 = sqrt(mean((observed_prob - prob_1)^2)),
+    RMSE_2 = sqrt(mean((observed_prob - prob_2)^2)),
+    
+    MAE_1 = mean(abs(observed_prob - prob_1)),
+    MAE_2 = mean(abs(observed_prob - prob_2)),
+    
+    .groups = "drop"
+  )
+
+model_fit %>%
+  summarise(
+    mean_TVD_1 = mean(TVD_1),
+    mean_TVD_2 = mean(TVD_2),
+    
+    mean_RMSE_1 = mean(RMSE_1),
+    mean_RMSE_2 = mean(RMSE_2),
+    
+    better_2_TVD = sum(TVD_2 < TVD_1),
+    better_1_TVD = sum(TVD_1 < TVD_2)
+  )  %>%
+  write_xlsx(paste0("model_comparison/model_fit","_",namedfcomp1,"_",namedfcomp2,".xlsx"))
 
 
 
+# average probability
+simulate_probabilities_quadexcl <- function(
+    model,
+    data,
+    selected_group,
+    x_grid
+) {
+  # Use the same overall means used to create the centered predictors
+  mean_homoe <- mean(data$frac_homoe_excl, na.rm = TRUE)
+  mean_homos <- mean(data$frac_homos_excl, na.rm = TRUE)
+  
+  # Extract group-year-specific coefficients
+  b_E1 <- coef(model)[
+    paste0("group_year::", selected_group, ":homoe_excl_c")
+  ]
+  b_E2 <- coef(model)[
+    paste0("group_year::", selected_group, ":homoe_excl_c2")
+  ]
+  b_S1 <- coef(model)[
+    paste0("group_year::", selected_group, ":homos_excl_c")
+  ]
+  b_S2 <- coef(model)[
+    paste0("group_year::", selected_group, ":homos_excl_c2")
+  ]
+  
+  stopifnot(
+    length(b_E1) == 1, !is.na(b_E1),
+    length(b_E2) == 1, !is.na(b_E2),
+    length(b_S1) == 1, !is.na(b_S1),
+    length(b_S2) == 1, !is.na(b_S2)
+  )
+  
+  df_g <- data %>%
+    dplyr::filter(group_year == selected_group)
+  
+  stopifnot(
+    nrow(df_g) > 0,
+    all(df_g$pop_borough > 0),
+    !anyNA(df_g[, c(
+      "frac_homoe_excl", "frac_homos_excl", "pop_borough"
+    )])
+  )
+  
+  # Center the observed predictors using the estimation-sample means
+  df_g <- df_g %>%
+    dplyr::mutate(
+      homoe_c = frac_homoe_excl - mean_homoe,
+      homoe_c2 = homoe_c^2,
+      homos_c = frac_homos_excl - mean_homos,
+      homos_c2 = homos_c^2
+    )
+  
+  # Baseline linear predictor; the group-year intercept cancels
+  # when probabilities are normalized across boroughs
+  utility_baseline <-
+    b_E1 * df_g$homoe_c +
+    b_E2 * df_g$homoe_c2 +
+    b_S1 * df_g$homos_c +
+    b_S2 * df_g$homos_c2
+  
+  results <- purrr::map_dfr(x_grid, function(x) {
+    
+    probabilities <- sapply(seq_len(nrow(df_g)), function(j) {
+      
+      # Change ethnic concentration for borough j only
+      utility_E <- utility_baseline
+      x_E_c <- x - mean_homoe
+      
+      utility_E[j] <-
+        b_E1 * x_E_c +
+        b_E2 * x_E_c^2 +
+        b_S1 * df_g$homos_c[j] +
+        b_S2 * df_g$homos_c2[j]
+      
+      log_weights_E <- log(df_g$pop_borough) + utility_E
+      weights_E <- exp(log_weights_E - max(log_weights_E))
+      prob_E <- weights_E[j] / sum(weights_E)
+      
+      # Change social-class concentration for borough j only
+      utility_S <- utility_baseline
+      x_S_c <- x - mean_homos
+      
+      utility_S[j] <-
+        b_E1 * df_g$homoe_c[j] +
+        b_E2 * df_g$homoe_c2[j] +
+        b_S1 * x_S_c +
+        b_S2 * x_S_c^2
+      
+      log_weights_S <- log(df_g$pop_borough) + utility_S
+      weights_S <- exp(log_weights_S - max(log_weights_S))
+      prob_S <- weights_S[j] / sum(weights_S)
+      
+      c(ethnic = prob_E, social = prob_S)
+    })
+    
+    tibble::tibble(
+      group_year = selected_group,
+      concentration = x,
+      mean_prob_ethnic = mean(probabilities["ethnic", ]),
+      mean_prob_social = mean(probabilities["social", ])
+    )
+  })
+  
+  results
+}
+
+x_grid <- seq(
+  min(c(df_choice$frac_homoe_excl, df_choice$frac_homos_excl), na.rm = TRUE),
+  max(c(df_choice$frac_homoe_excl, df_choice$frac_homos_excl), na.rm = TRUE),
+  by = 1
+)
+
+selected_groups <- paste0(
+  "asian_chinese_sc1_",
+  c(2001, 2011, 2021)
+)
+
+sim_results_all <- purrr::map_dfr(
+  selected_groups,
+  ~ simulate_probabilities_quadexcl(
+    model = mod_B_quadexcl,
+    data = df_choice,
+    selected_group = .x,
+    x_grid = x_grid
+  )
+)
+
+sim_results_long <- sim_results_all %>%
+  mutate(
+    year = str_extract(group_year, "\\d{4}$")
+  ) %>%
+  pivot_longer(
+    cols = c(mean_prob_ethnic, mean_prob_social),
+    names_to = "dimension",
+    values_to = "probability"
+  ) %>%
+  mutate(
+    dimension = recode(
+      dimension,
+      mean_prob_ethnic = "Ethnic concentration",
+      mean_prob_social = "Social-class concentration"
+    )
+  )
+
+ggplot(
+  sim_results_long,
+  aes(
+    x = concentration,
+    y = probability,
+    color = year,
+    linetype = dimension
+  )
+) +
+  geom_line(linewidth = 1) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  scale_x_continuous(breaks = seq(0, 100, 10)) +
+  scale_linetype_manual(
+    values = c(
+      "Ethnic concentration" = "solid",
+      "Social-class concentration" = "dashed"
+    )
+  ) +
+  labs(
+    x = "Concentration excluding focal subgroup (%)",
+    y = "Average predicted residential probability",
+    color = "Year",
+    linetype = "Dimension",
+    title = "XXXX"
+  ) +
+  theme_bw()
+
+# correct range
+
+simulate_probabilities_quadexcl <- function(
+    model,
+    data,
+    selected_group,
+    n_points = 100
+) {
+  mean_homoe <- mean(data$frac_homoe_excl, na.rm = TRUE)
+  mean_homos <- mean(data$frac_homos_excl, na.rm = TRUE)
+  
+  get_coef <- function(variable) {
+    coef_name <- paste0("group_year::", selected_group, ":", variable)
+    b <- coef(model)[coef_name]
+    
+    if (length(b) != 1 || is.na(b)) {
+      stop("Coefficient not found: ", coef_name)
+    }
+    
+    unname(b)
+  }
+  
+  b_E1 <- get_coef("homoe_excl_c")
+  b_E2 <- get_coef("homoe_excl_c2")
+  b_S1 <- get_coef("homos_excl_c")
+  b_S2 <- get_coef("homos_excl_c2")
+  
+  df_g <- data %>%
+    dplyr::filter(group_year == selected_group) %>%
+    dplyr::mutate(
+      homoe_c = frac_homoe_excl - mean_homoe,
+      homoe_c2 = homoe_c^2,
+      homos_c = frac_homos_excl - mean_homos,
+      homos_c2 = homos_c^2
+    )
+  
+  stopifnot(
+    nrow(df_g) > 0,
+    all(df_g$pop_borough > 0),
+    !anyNA(df_g[, c(
+      "homoe_c", "homoe_c2", "homos_c", "homos_c2", "pop_borough"
+    )])
+  )
+  
+  # Each predictor gets its own observed-range grid for this group-year
+  x_grid_E <- seq(
+    min(df_g$frac_homoe_excl),
+    max(df_g$frac_homoe_excl),
+    length.out = n_points
+  )
+  
+  x_grid_S <- seq(
+    min(df_g$frac_homos_excl),
+    max(df_g$frac_homos_excl),
+    length.out = n_points
+  )
+  
+  utility_baseline <-
+    b_E1 * df_g$homoe_c +
+    b_E2 * df_g$homoe_c2 +
+    b_S1 * df_g$homos_c +
+    b_S2 * df_g$homos_c2
+  
+  simulate_dimension <- function(x_grid, dimension) {
+    purrr::map_dfr(x_grid, function(x) {
+      
+      borough_probabilities <- vapply(
+        seq_len(nrow(df_g)),
+        function(j) {
+          utility <- utility_baseline
+          
+          if (dimension == "Ethnic concentration") {
+            x_c <- x - mean_homoe
+            utility[j] <-
+              b_E1 * x_c +
+              b_E2 * x_c^2 +
+              b_S1 * df_g$homos_c[j] +
+              b_S2 * df_g$homos_c2[j]
+          } else {
+            x_c <- x - mean_homos
+            utility[j] <-
+              b_E1 * df_g$homoe_c[j] +
+              b_E2 * df_g$homoe_c2[j] +
+              b_S1 * x_c +
+              b_S2 * x_c^2
+          }
+          
+          log_weights <- log(df_g$pop_borough) + utility
+          weights <- exp(log_weights - max(log_weights))
+          weights[j] / sum(weights)
+        },
+        numeric(1)
+      )
+      
+      tibble::tibble(
+        group_year = selected_group,
+        concentration = x,
+        dimension = dimension,
+        probability = mean(borough_probabilities)
+      )
+    })
+  }
+  
+  dplyr::bind_rows(
+    simulate_dimension(x_grid_E, "Ethnic concentration"),
+    simulate_dimension(x_grid_S, "Social-class concentration")
+  )
+}
+
+selected_groups <- paste0(
+  "asian_bangladeshi_sc1_",
+  c(2001, 2011, 2021)
+)
+
+sim_results_quad <- purrr::map_dfr(
+  selected_groups,
+  ~ simulate_probabilities_quadexcl(
+    model = mod_B_quadexcl,
+    data = df_choice,
+    selected_group = .x
+  )
+)
+
+sim_results_quad <- sim_results_quad %>%
+  dplyr::mutate(
+    year = stringr::str_extract(group_year, "\\d{4}$")
+  )
+
+ggplot(
+  sim_results_quad,
+  aes(
+    x = concentration,
+    y = probability,
+    color = year,
+    linetype = dimension,
+    group = interaction(year, dimension)
+  )
+) +
+  geom_line(linewidth = 1) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  scale_linetype_manual(
+    values = c(
+      "Ethnic concentration" = "solid",
+      "Social-class concentration" = "dashed"
+    )
+  ) +
+  labs(
+    x = "Concentration excluding focal subgroup (%)",
+    y = "Average predicted residential probability",
+    color = "Year",
+    linetype = "Dimension",
+    title = "Asian bangladeshi SC1"
+  ) +
+  theme_bw()
+
+# average probability quintile
+simulate_probabilities_quintile <- function(
+    model,
+    data,
+    selected_group,
+    q_levels = as.character(1:5)
+) {
+  df_g <- data %>%
+    dplyr::filter(group_year == selected_group) %>%
+    dplyr::mutate(
+      q_homoe = as.character(q_homoe),
+      q_homos = as.character(q_homos)
+    )
+  
+  stopifnot(
+    nrow(df_g) > 0,
+    all(df_g$pop_borough > 0),
+    !anyNA(df_g[, c("q_homoe", "q_homos", "pop_borough")])
+  )
+  
+  # Q1 is the reference category, so its effect is zero.
+  get_effect <- function(variable, q) {
+    if (q == q_levels[1]) return(0)
+    
+    coef_name <- paste0(
+      "group_year::", selected_group, ":", variable, "::", q
+    )
+    b <- coef(model)[coef_name]
+    
+    if (length(b) != 1 || is.na(b)) {
+      stop("Coefficient not found: ", coef_name)
+    }
+    
+    unname(b)
+  }
+  
+  # Estimated category effects at each borough's observed quintile
+  effect_E <- vapply(
+    df_g$q_homoe,
+    function(q) get_effect("q_homoe", q),
+    numeric(1)
+  )
+  
+  effect_S <- vapply(
+    df_g$q_homos,
+    function(q) get_effect("q_homos", q),
+    numeric(1)
+  )
+  
+  utility_baseline <- effect_E + effect_S
+  
+  results <- purrr::map_dfr(q_levels, function(q) {
+    
+    probability_list <- lapply(seq_len(nrow(df_g)), function(j) {
+      
+      # Set borough j to ethnic quintile q
+      utility_E <- utility_baseline
+      utility_E[j] <- get_effect("q_homoe", q) + effect_S[j]
+      
+      log_weights_E <- log(df_g$pop_borough) + utility_E
+      weights_E <- exp(log_weights_E - max(log_weights_E))
+      prob_E <- weights_E[j] / sum(weights_E)
+      
+      # Set borough j to social-class quintile q
+      utility_S <- utility_baseline
+      utility_S[j] <- effect_E[j] + get_effect("q_homos", q)
+      
+      log_weights_S <- log(df_g$pop_borough) + utility_S
+      weights_S <- exp(log_weights_S - max(log_weights_S))
+      prob_S <- weights_S[j] / sum(weights_S)
+      
+      c(prob_E, prob_S)
+    })
+    
+    probabilities <- matrix(
+      unlist(probability_list),
+      ncol = 2,
+      byrow = TRUE,
+      dimnames = list(NULL, c("ethnic", "social"))
+    )
+    
+    tibble::tibble(
+      group_year = selected_group,
+      quintile = factor(q, levels = q_levels),
+      mean_prob_ethnic = mean(probabilities[, "ethnic"]),
+      mean_prob_social = mean(probabilities[, "social"])
+    )
+    
+    tibble::tibble(
+      group_year = selected_group,
+      quintile = factor(q, levels = q_levels),
+      mean_prob_ethnic = mean(probabilities[, "ethnic"]),
+      mean_prob_social = mean(probabilities[, "social"])
+    )
+  })
+  
+  results
+}
 
 
+selected_groups <- paste0(
+  "asian_bangladeshi_sc1_",
+  c(2001, 2011, 2021)
+)
 
+sim_results_q <- purrr::map_dfr(
+  selected_groups,
+  ~ simulate_probabilities_quintile(
+    model = mod_B_quintile,
+    data = df_choice,
+    selected_group = .x
+  )
+)
 
+sim_results_q_long <- sim_results_q %>%
+  dplyr::mutate(
+    year = stringr::str_extract(group_year, "\\d{4}$")
+  ) %>%
+  tidyr::pivot_longer(
+    cols = c(mean_prob_ethnic, mean_prob_social),
+    names_to = "dimension",
+    values_to = "probability"
+  ) %>%
+  dplyr::mutate(
+    dimension = dplyr::recode(
+      dimension,
+      mean_prob_ethnic = "Ethnic concentration",
+      mean_prob_social = "Social-class concentration"
+    )
+  )
 
+ggplot(
+  sim_results_q_long,
+  aes(
+    x = quintile,
+    y = probability,
+    color = year,
+    linetype = dimension,
+    group = interaction(year, dimension)
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  scale_linetype_manual(
+    values = c(
+      "Ethnic concentration" = "solid",
+      "Social-class concentration" = "dashed"
+    )
+  ) +
+  labs(
+    x = "Concentration quintile (Q1 = lowest)",
+    y = "Average predicted residential probability",
+    color = "Year",
+    linetype = "Dimension",
+    title = "Asian bangladeshi SC1"
+  ) +
+  theme_bw()
 
+#### For the coefficients of the quadratic form
 
+ct <- coeftable(mod_B_quadexcl)
 
+pattern <- paste0(
+  "^group_year::asian_bangladeshi_sc1_(2001|2011|2021):",
+  "(homoe_excl_c2?|homos_excl_c2?)$"
+)
 
+ct[grepl(pattern, rownames(ct)), , drop = FALSE]
+# at the overall mean where x = xbar, it is 0, so the expected count ratio is 
+# exp( linear + quadratic)
+
+#### To observe if the turning point occurs in the range
+# turning point = - (blinear / 2(bquadr))
+# f(z) = blin_z + bquad_z^2
+# f(z) = blin + bquad_z
+# since the curve at the turning point is 0, solve for z 
+# blin + 2bquad_z = 0 > 2bquad_z = -blin > z = -blin/2bquad
+
+ethnic_mean <- mean(df_choice$frac_homoe_excl, na.rm = TRUE)
+social_mean <- mean(df_choice$frac_homos_excl, na.rm = TRUE)
+
+turning_points <- tibble::tibble(
+  group_year = paste0(
+    "asian_bangladeshi_sc1_", c(2001, 2011, 2021)
+  ),
+  ethnic_turn = ethnic_mean + c(5.9126, 7.3420, 14.1954),
+  social_turn = social_mean + c(5.5656, 4.1297, 5.3903)
+)
+
+observed_ranges <- df_choice %>%
+  dplyr::filter(group_year %in% turning_points$group_year) %>%
+  dplyr::group_by(group_year) %>%
+  dplyr::summarise(
+    ethnic_min = min(frac_homoe_excl, na.rm = TRUE),
+    ethnic_max = max(frac_homoe_excl, na.rm = TRUE),
+    social_min = min(frac_homos_excl, na.rm = TRUE),
+    social_max = max(frac_homos_excl, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+dplyr::left_join(turning_points, observed_ranges, by = "group_year")
+
+# and then plot the probabilities with actual range
+
+# formula for the expected count ratio with quadratic model
+# for 1 increase in percentage
+# exp(blinear + betaquadratic * (2 * (x - mean) + 1))
+# here if x is 13
+# exp(0.223167043 + -0.018872056 * (2 * (13 - 7.792208) + 1))
