@@ -144,10 +144,10 @@ mod_B_quad <- fepois(
 
 # comparison of models
 
-dfcomp1 <- mod_B
-dfcomp2 <- mod_B_quad
-namedfcomp1 <- "mod_B"
-namedfcomp2 <- "mod_B_quad"
+dfcomp1 <- mod_B_quadexcl
+dfcomp2 <- mod_B_quintile
+namedfcomp1 <- "mod_B_quadexcl"
+namedfcomp2 <- "mod_B_quintile"
 
 model_comparison <- tibble(
  Model = c(namedfcomp1,namedfcomp2),
@@ -161,6 +161,20 @@ model_comparison <- tibble(
 
 model_comparison
 write_xlsx(model_comparison, paste0("model_comparison/model_comparison","_",namedfcomp1,"_",namedfcomp2,".xlsx"))
+
+# check that models use the same sample
+
+nobs(mod_B_quadexcl)
+nobs(mod_B_quintile)
+identical(obs(mod_B_quadexcl), obs(mod_B_quintile))
+
+
+formula(mod_B_excl)
+formula(mod_B_quintile)
+
+sum(is.na(df_choice$q_homoe))
+sum(is.na(df_choice$q_homos))
+
 
 # predicted probabilities by the model pred_
 # observed probabilities from count number over the total count by groupyear
@@ -1167,3 +1181,80 @@ for (i in groups) {
     dpi = 300
   )
 }
+
+
+########### excluding focal group
+
+df_choice <- df_choice %>%
+  mutate(
+    frac_homoe_excl = frac_homoe - 100 * n / pop_borough,
+    frac_homos_excl = frac_homos - 100 * n / pop_borough
+  )
+
+# linear
+
+
+
+mod_B_excl <- fepois(
+  n ~
+    i(group_year, frac_homoe_excl) +
+    i(group_year, frac_homos_excl) |
+    group_year,
+  offset = ~ log(pop_borough),
+  data = df_choice,
+  fixef.rm = "none"
+)
+
+# quintiles
+
+df_choice <- df_choice %>%
+  group_by(group_year) %>%
+  mutate(
+    q_homoe = factor(ntile(frac_homoe_excl, 5), levels = 1:5),
+    q_homos = factor(ntile(frac_homos_excl, 5), levels = 1:5)
+  ) %>%
+  ungroup()
+
+mod_B_quintile <- fepois(
+  n ~
+    i(group_year, q_homoe, ref2 = "1") +
+    i(group_year, q_homos, ref2 = "1") |
+    group_year,
+  offset = ~ log(pop_borough),
+  data = df_choice,
+  fixef.rm = "none"
+)
+
+# quadratic 
+df_choice <- df_choice %>%
+  mutate(
+    homoe_excl_c = frac_homoe_excl - mean(frac_homoe_excl, na.rm = TRUE),
+    homos_excl_c = frac_homos_excl - mean(frac_homos_excl, na.rm = TRUE),
+    homoe_excl_c2 = homoe_excl_c^2,
+    homos_excl_c2 = homos_excl_c^2
+  )
+
+mod_B_quadexcl <- fepois(
+  n ~
+    i(group_year, homoe_excl_c) +
+    i(group_year, homoe_excl_c2) +
+    i(group_year, homos_excl_c) +
+    i(group_year, homos_excl_c2) |
+    group_year,
+  offset = ~ log(pop_borough),
+  data = df_choice,
+  fixef.rm = "none"
+)
+
+
+
+
+
+
+
+
+
+
+
+
+
