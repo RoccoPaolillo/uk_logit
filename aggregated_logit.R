@@ -433,49 +433,373 @@ simulate_counts_quadexcl <- function(
   )
 }
 
-#### For the coefficients of the quadratic form
-
-ct <- coeftable(mod_B_quadexcl)
-
-pattern <- paste0(
-  "^group_year::asian_bangladeshi_sc1_(2001|2011|2021):",
-  "(homoe_excl_c2?|homos_excl_c2?)$"
+selected_groups <- paste0(
+  "white_ewsnib_sc1_",
+  c(2001, 2011, 2021)
 )
 
-ct[grepl(pattern, rownames(ct)), , drop = FALSE]
-# at the overall mean where x = xbar, it is 0, so the expected count ratio is 
-# exp( linear + quadratic)
-
-#### To observe if the turning point occurs in the range
-# turning point = - (blinear / 2(bquadr))
-# f(z) = blin_z + bquad_z^2
-# f(z) = blin + bquad_z
-# since the curve at the turning point is 0, solve for z 
-# blin + 2bquad_z = 0 > 2bquad_z = -blin > z = -blin/2bquad
-
-ethnic_mean <- mean(df_choice$frac_homoe_excl, na.rm = TRUE)
-social_mean <- mean(df_choice$frac_homos_excl, na.rm = TRUE)
-
-turning_points <- tibble::tibble(
-  group_year = paste0(
-    "asian_bangladeshi_sc1_", c(2001, 2011, 2021)
-  ),
-  ethnic_turn = ethnic_mean + c(5.9126, 7.3420, 14.1954),
-  social_turn = social_mean + c(5.5656, 4.1297, 5.3903)
-)
-
-observed_ranges <- df_choice %>%
-  dplyr::filter(group_year %in% turning_points$group_year) %>%
-  dplyr::group_by(group_year) %>%
-  dplyr::summarise(
-    ethnic_min = min(frac_homoe_excl, na.rm = TRUE),
-    ethnic_max = max(frac_homoe_excl, na.rm = TRUE),
-    social_min = min(frac_homos_excl, na.rm = TRUE),
-    social_max = max(frac_homos_excl, na.rm = TRUE),
-    .groups = "drop"
+sim_counts <- purrr::map_dfr(
+  selected_groups,
+  ~simulate_counts_quadexcl(
+    model = mod_B_quadexcl,
+    data = df_choice,
+    selected_group = .x,
+    n_points = 100
+  )
+) %>%
+  dplyr::mutate(
+    year = stringr::str_extract(group_year, "\\d{4}$"),
+    dimension = dplyr::recode(
+      dimension,
+      ethnic = "Ethnic concentration",
+      social = "Social-class concentration"
+    )
   )
 
-dplyr::left_join(turning_points, observed_ranges, by = "group_year")
+ggplot(
+  sim_counts,
+  aes(
+    x = concentration,
+    y = mean_expected_count,
+    color = year,
+    group = year
+  )
+) +
+  geom_line(linewidth = 1) +
+  facet_wrap(
+    ~dimension,
+    scales = "free_x"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    x = "Concentration excluding focal subgroup (%)",
+    y = "Average expected residential count",
+    color = "Year",
+    title = "Bangladeshi SC1",
+    subtitle = "Quadratic Poisson model – counterfactual predictions"
+  ) +
+  theme_bw()
+
+# robustness against the quintile
+
+
+# 1. Create quintiles within each group-year
+
+df_choice_q <- df_choice %>%
+  group_by(group_year) %>%
+  mutate(
+    q_homoe = factor(
+      ntile(frac_homoe_excl, 5),
+      levels = 1:5
+    ),
+    q_homos = factor(
+      ntile(frac_homos_excl, 5),
+      levels = 1:5
+    )
+  ) %>%
+  ungroup()
+
+
+# 2. Estimate quintile model
+
+mod_B_quintile <- fepois(
+  n ~
+    i(group_year, q_homoe, ref = "1") +
+    i(group_year, q_homos, ref = "1") |
+    group_year,
+  offset = ~ log(pop_borough),
+  data = df_choice_q,
+  fixef.rm = "none"
+)
+
+
+# 3. Function comparing quadratic and quintile models
+
+compare_quad_quintile <- function(
+    model_quad,
+    model_quintile,
+    data,
+    selected_group,
+    dimension = "ethnic",
+    n_points = 100
+) {
+  
+  if (dimension == "ethnic") {
+    xvar <- "frac_homoe_excl"
+    cvar <- "homoe_excl_c"
+    cvar2 <- "homoe_excl_c2"
+    qvar <- "q_homoe"
+    
+  } else if (dimension == "social") {
+    xvar <- "frac_homos_excl"
+    cvar <- "homos_excl_c"
+    cvar2 <- "homos_excl_c2"
+    qvar <- "q_homos"
+    
+  } else {
+    stop("Unknown dimension")
+  }
+  
+  df_g <- data %>%
+    filter(group_year == selected_group)
+  
+  stopifnot(nrow(df_g) == 33)
+  
+  # Recover centering value used in quadratic model
+  center <- mean(df_g[[xvar]] - df_g[[cvar]])
+  
+  # Quintile concentration ranges
+  q_summary <- df_g %>%
+    group_by(quintile = .data[[qvar]]) %>%
+    summarise(
+      x_min = min(.data[[xvar]]),
+      x_max = max(.data[[xvar]]),
+      x_median = median(.data[[xvar]]),
+      .groups = "drop"
+    ) %>%
+    arrange(quintile)
+  
+  # Reference concentration: median of Q1
+  x_ref <- q_summary$x_median[1]
+  
+  # Predictions from quadratic model
+  make_quad_data <- function(x) {
+    
+    newdata <- df_g
+    
+    newdata[[xvar]] <- x
+    newdata[[cvar]] <- x - center
+    newdata[[cvar2]] <- (x - center)^2
+    
+    newdata
+  }
+  
+  # Predictions from quintile model
+  make_quintile_data <- function(q) {
+    
+    newdata <- df_g
+    
+    newdata[[qvar]] <- factor(
+      rep(as.character(q), nrow(newdata)),
+      levels = levels(df_g[[qvar]])
+    )
+    
+    newdata
+  }
+  
+  # Reference expected counts
+  ref_quad <- mean(
+    predict(
+      model_quad,
+      newdata = make_quad_data(x_ref),
+      type = "response"
+    )
+  )
+  
+  ref_quintile <- mean(
+    predict(
+      model_quintile,
+      newdata = make_quintile_data("1"),
+      type = "response"
+    )
+  )
+  
+  # Quadratic curve
+  x_grid <- seq(
+    min(df_g[[xvar]], na.rm = TRUE),
+    max(df_g[[xvar]], na.rm = TRUE),
+    length.out = n_points
+  )
+  
+  quad_results <- map_dfr(x_grid, function(x) {
+    
+    mu <- predict(
+      model_quad,
+      newdata = make_quad_data(x),
+      type = "response"
+    )
+    
+    tibble(
+      group_year = selected_group,
+      dimension = dimension,
+      model = "Quadratic",
+      concentration = x,
+      ratio = mean(mu) / ref_quad
+    )
+  })
+  
+  # Quintile effects
+  quintile_results <- map_dfr(
+    seq_len(nrow(q_summary)),
+    function(i) {
+      
+      q <- as.character(q_summary$quintile[i])
+      
+      mu <- predict(
+        model_quintile,
+        newdata = make_quintile_data(q),
+        type = "response"
+      )
+      
+      tibble(
+        group_year = selected_group,
+        dimension = dimension,
+        model = "Quintile",
+        concentration = q_summary$x_median[i],
+        x_min = q_summary$x_min[i],
+        x_max = q_summary$x_max[i],
+        quintile = q,
+        ratio = mean(mu) / ref_quintile
+      )
+    }
+  )
+  
+  bind_rows(quad_results, quintile_results)
+}
+
+
+# 4. Run comparison for all three years
+
+selected_groups <- paste0(
+  "asian_bangladeshi_sc1_",
+  c(2001, 2011, 2021)
+)
+
+comparison_results <- tidyr::crossing(
+  group_year = selected_groups,
+  dimension = c("ethnic", "social")
+) %>%
+  purrr::pmap_dfr(function(group_year, dimension) {
+    
+    compare_quad_quintile(
+      model_quad = mod_B_quadexcl,
+      model_quintile = mod_B_quintile,
+      data = df_choice_q,
+      selected_group = group_year,
+      dimension = dimension
+    )
+    
+  }) %>%
+  mutate(
+    year = stringr::str_extract(
+      group_year, "\\d{4}$"
+    )
+  )
+
+
+# 5. Plot quadratic curve and quintile estimates
+
+ggplot() +
+  
+  geom_line(
+    data = comparison_results %>%
+      filter(model == "Quadratic"),
+    aes(
+      x = concentration,
+      y = ratio,
+      color = "Quadratic",
+      group = year
+    ),
+    linewidth = 1
+  ) +
+  
+  geom_segment(
+    data = comparison_results %>%
+      filter(model == "Quintile"),
+    aes(
+      x = x_min,
+      xend = x_max,
+      y = ratio,
+      yend = ratio,
+      color = "Quintile"
+    ),
+    linewidth = 1.5
+  ) +
+  
+  geom_point(
+    data = comparison_results %>%
+      filter(model == "Quintile"),
+    aes(
+      x = concentration,
+      y = ratio,
+      color = "Quintile"
+    ),
+    size = 2
+  ) +
+  
+  geom_hline(
+    yintercept = 1,
+    linetype = "dashed",
+    color = "grey50"
+  ) +
+  
+  facet_grid(
+    dimension ~ year,
+    scales = "free_x"
+  ) +
+  
+  scale_color_manual(
+    values = c(
+      "Quadratic" = "blue",
+      "Quintile" = "red"
+    )
+  ) +
+  
+  labs(
+    x = "Concentration excluding focal subgroup (%)",
+    y = "Expected-count ratio relative to reference",
+    color = "Model",
+    title = "Bangladeshi SC1",
+    subtitle = "Quadratic vs quintile Poisson models"
+  ) +
+  
+  theme_bw()
+
+#### For the coefficients of the quadratic form
+
+# ct <- coeftable(mod_B_quadexcl)
+# 
+# pattern <- paste0(
+#   "^group_year::asian_bangladeshi_sc1_(2001|2011|2021):",
+#   "(homoe_excl_c2?|homos_excl_c2?)$"
+# )
+# 
+# ct[grepl(pattern, rownames(ct)), , drop = FALSE]
+# # at the overall mean where x = xbar, it is 0, so the expected count ratio is 
+# # exp( linear + quadratic)
+# 
+# #### To observe if the turning point occurs in the range
+# # turning point = - (blinear / 2(bquadr))
+# # f(z) = blin_z + bquad_z^2
+# # f(z) = blin + bquad_z
+# # since the curve at the turning point is 0, solve for z 
+# # blin + 2bquad_z = 0 > 2bquad_z = -blin > z = -blin/2bquad
+# 
+# ethnic_mean <- mean(df_choice$frac_homoe_excl, na.rm = TRUE)
+# social_mean <- mean(df_choice$frac_homos_excl, na.rm = TRUE)
+# 
+# turning_points <- tibble::tibble(
+#   group_year = paste0(
+#     "asian_bangladeshi_sc1_", c(2001, 2011, 2021)
+#   ),
+#   ethnic_turn = ethnic_mean + c(5.9126, 7.3420, 14.1954),
+#   social_turn = social_mean + c(5.5656, 4.1297, 5.3903)
+# )
+# 
+# observed_ranges <- df_choice %>%
+#   dplyr::filter(group_year %in% turning_points$group_year) %>%
+#   dplyr::group_by(group_year) %>%
+#   dplyr::summarise(
+#     ethnic_min = min(frac_homoe_excl, na.rm = TRUE),
+#     ethnic_max = max(frac_homoe_excl, na.rm = TRUE),
+#     social_min = min(frac_homos_excl, na.rm = TRUE),
+#     social_max = max(frac_homos_excl, na.rm = TRUE),
+#     .groups = "drop"
+#   )
+# 
+# dplyr::left_join(turning_points, observed_ranges, by = "group_year")
 
 
   # # simulated probabilities for quadratic model
@@ -1028,7 +1352,7 @@ simulate_probabilities_quadexcl <- function(
 }
 
 selected_groups <- paste0(
-  "asian_bangladeshi_sc1_",
+  "white_ewsnib_sc1_",
   c(2001, 2011, 2021)
 )
 
@@ -1070,6 +1394,301 @@ ggplot(
     color = "Year",
     linetype = "Dimension",
     title = "Asian bangladeshi SC1"
+  ) +
+  theme_bw()
+
+# probability quadratic counterfactual
+
+
+simulate_probabilities_crossed <- function(
+    model, data, selected_group,
+    ethnic_values = seq(0, 100, by = 2),
+    social_values = seq(0, 100, by = 2)
+) {
+  
+  mean_E <- mean(data$frac_homoe_excl, na.rm = TRUE)
+  mean_S <- mean(data$frac_homos_excl, na.rm = TRUE)
+  
+  get_coef <- function(variable) {
+    name <- paste0("group_year::", selected_group, ":", variable)
+    b <- coef(model)[name]
+    
+    if (length(b) != 1 || is.na(b)) {
+      stop("Coefficient not found: ", name)
+    }
+    unname(b)
+  }
+  
+  b_E1 <- get_coef("homoe_excl_c")
+  b_E2 <- get_coef("homoe_excl_c2")
+  b_S1 <- get_coef("homos_excl_c")
+  b_S2 <- get_coef("homos_excl_c2")
+  
+  df_g <- data |>
+    dplyr::filter(group_year == selected_group)
+  
+  stopifnot(
+    nrow(df_g) > 0,
+    all(df_g$pop_borough > 0),
+    !anyNA(df_g[, c(
+      "frac_homoe_excl",
+      "frac_homos_excl",
+      "pop_borough"
+    )])
+  )
+  
+  E_c <- df_g$frac_homoe_excl - mean_E
+  S_c <- df_g$frac_homos_excl - mean_S
+  
+  utility_baseline <-
+    b_E1 * E_c + b_E2 * E_c^2 +
+    b_S1 * S_c + b_S2 * S_c^2
+  
+  log_weights_baseline <-
+    log(df_g$pop_borough) + utility_baseline
+  
+  # Counterfactual concentration combinations
+  grid <- tidyr::expand_grid(
+    ethnic_concentration = ethnic_values,
+    social_concentration = social_values
+  )
+  
+  purrr::pmap_dfr(
+    grid,
+    function(ethnic_concentration, social_concentration) {
+      
+      Ec <- ethnic_concentration - mean_E
+      Sc <- social_concentration - mean_S
+      
+      new_utility <-
+        b_E1 * Ec + b_E2 * Ec^2 +
+        b_S1 * Sc + b_S2 * Sc^2
+      
+      probabilities <- vapply(
+        seq_len(nrow(df_g)),
+        function(j) {
+          
+          log_weights <- log_weights_baseline
+          
+          log_weights[j] <-
+            log(df_g$pop_borough[j]) + new_utility
+          
+          weights <- exp(
+            log_weights - max(log_weights)
+          )
+          
+          weights[j] / sum(weights)
+        },
+        numeric(1)
+      )
+      
+      tibble::tibble(
+        group_year = selected_group,
+        ethnic_concentration = ethnic_concentration,
+        social_concentration = social_concentration,
+        average_probability = mean(probabilities)
+      )
+    }
+  )
+}
+
+selected_groups <- paste0(
+  "white_ewsnib_sc1_",
+  c(2001, 2011, 2021)
+)
+
+counterfactual_results <- purrr::map_dfr(
+  selected_groups,
+  ~simulate_probabilities_crossed(
+    model = mod_B_quadexcl,
+    data = df_choice,
+    selected_group = .x
+  )
+) |>
+  dplyr::mutate(
+    year = stringr::str_extract(group_year, "\\d{4}$")
+  )
+
+# Common probability scale across all three years
+max_prob <- max(
+  counterfactual_results$average_probability,
+  na.rm = TRUE
+)
+
+ggplot(
+  counterfactual_results,
+  aes(
+    x = ethnic_concentration,
+    y = social_concentration,
+    fill = average_probability
+  )
+) +
+  geom_tile(width = 2, height = 2) +
+  facet_wrap(~year) +
+  scale_fill_gradientn(
+    colours = c(
+      "white",
+      "lightyellow",
+      "yellow",
+      "orange",
+      "red",
+      "darkred"
+    ),
+    limits = c(0, max_prob),
+    labels = scales::label_percent(),
+    name = "Average probability"
+  ) +
+  coord_cartesian(
+    xlim = c(0, 100),
+    ylim = c(0, 100),
+    expand = FALSE
+  ) +
+  labs(
+    x = "Ethnic concentration (%)",
+    y = "Social-class concentration (%)",
+    title = "Bangladeshi SC1",
+    subtitle = "Counterfactual concentrations (0–100%)"
+  ) +
+  theme_bw()
+
+# actual observed values
+
+simulate_probabilities_actual <- function(
+    model, data, selected_group
+) {
+  
+  mean_E <- mean(data$frac_homoe_excl, na.rm = TRUE)
+  mean_S <- mean(data$frac_homos_excl, na.rm = TRUE)
+  
+  get_coef <- function(variable) {
+    name <- paste0(
+      "group_year::", selected_group, ":", variable
+    )
+    
+    b <- coef(model)[name]
+    
+    if (length(b) != 1 || is.na(b)) {
+      stop("Coefficient not found: ", name)
+    }
+    
+    unname(b)
+  }
+  
+  b_E1 <- get_coef("homoe_excl_c")
+  b_E2 <- get_coef("homoe_excl_c2")
+  b_S1 <- get_coef("homos_excl_c")
+  b_S2 <- get_coef("homos_excl_c2")
+  
+  df_g <- data |>
+    dplyr::filter(group_year == selected_group)
+  
+  stopifnot(
+    nrow(df_g) == 33,
+    all(df_g$pop_borough > 0),
+    !anyNA(df_g[, c(
+      "frac_homoe_excl",
+      "frac_homos_excl",
+      "pop_borough"
+    )])
+  )
+  
+  E_c <- df_g$frac_homoe_excl - mean_E
+  S_c <- df_g$frac_homos_excl - mean_S
+  
+  utility <-
+    b_E1 * E_c + b_E2 * E_c^2 +
+    b_S1 * S_c + b_S2 * S_c^2
+  
+  log_weights <- log(df_g$pop_borough) + utility
+  
+  weights <- exp(log_weights - max(log_weights))
+  
+  df_g |>
+    dplyr::mutate(
+      ethnic_concentration = frac_homoe_excl,
+      social_concentration = frac_homos_excl,
+      predicted_probability = weights / sum(weights)
+    )
+}
+
+selected_groups <- paste0(
+  "white_ewsnib_sc1_",
+  c(2001, 2011, 2021)
+)
+
+actual_results <- purrr::map_dfr(
+  selected_groups,
+  ~simulate_probabilities_actual(
+    model = mod_B_quadexcl,
+    data = df_choice,
+    selected_group = .x
+  )
+) |>
+  dplyr::mutate(
+    year = stringr::str_extract(group_year, "\\d{4}$")
+  )
+
+bin_width <- 2
+
+actual_tiles <- actual_results %>%
+  mutate(
+    ethnic_bin = floor(
+      pmin(ethnic_concentration, 99.9999) / bin_width
+    ) * bin_width + bin_width / 2,
+    
+    social_bin = floor(
+      pmin(social_concentration, 99.9999) / bin_width
+    ) * bin_width + bin_width / 2
+  ) %>%
+  group_by(year, ethnic_bin, social_bin) %>%
+  summarise(
+    average_probability = mean(predicted_probability),
+    n_boroughs = n(),
+    .groups = "drop"
+  )
+
+# Common color scale across all three years
+max_prob <- max(
+  actual_tiles$average_probability,
+  na.rm = TRUE
+)
+
+ggplot(
+  actual_tiles,
+  aes(
+    x = ethnic_bin,
+    y = social_bin,
+    fill = average_probability
+  )
+) +
+  geom_tile(
+    width = bin_width,
+    height = bin_width
+  ) +
+  facet_wrap(~year) +
+  scale_fill_gradientn(
+    colours = c(
+      "white",
+      "lightyellow",
+      "yellow",
+      "orange",
+      "red",
+      "darkred"
+    ),
+    limits = c(0, max_prob),
+    labels = scales::label_percent(),
+    name = "Predicted probability"
+  ) +
+  coord_cartesian(
+    xlim = c(0, 100),
+    ylim = c(0, 100),
+    expand = FALSE
+  ) +
+  labs(
+    x = "Ethnic concentration (%)",
+    y = "Social-class concentration (%)",
+    title = "White EWSNIB SC1",
+    subtitle = "Observed borough concentrations (2001–2021)"
   ) +
   theme_bw()
 
